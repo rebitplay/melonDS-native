@@ -16,6 +16,7 @@
 
 #ifndef _WIN32
 #include <dlfcn.h>
+#include <pthread.h>
 #endif
 
 namespace melonDS::Platform
@@ -242,7 +243,13 @@ void Log(LogLevel level, const char* format, ...)
 
 Thread* Thread_Create(std::function<void()> function)
 {
-    return new Thread(std::move(function));
+    return new Thread([function = std::move(function)] {
+#ifdef __linux__
+        // An app finds the core's threads by this name, to tell the system how urgent they are.
+        pthread_setname_np(pthread_self(), "pk-core");
+#endif
+        function();
+    });
 }
 
 void Thread_Free(Thread* thread)
