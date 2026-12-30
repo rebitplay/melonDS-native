@@ -19,17 +19,17 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # No fused multiply-add of the compiler's choosing: every device of a room must calculate the same.
 add_compile_options(-ffp-contract=off)
 
-# The runtime's own project (rebit/emscripten, named after where it began) builds natively as is.
+# The console runtime: several DS consoles, their radio, checkpoints.
 set(REBIT_MELONDS_DUAL_NATIVE_JIT ${POCKET_JIT} CACHE BOOL "" FORCE)
 set(REBIT_MELONDS_DUAL_BUILD_CLI OFF CACHE BOOL "" FORCE)
 set(REBIT_MELONDS_DUAL_COOPERATIVE OFF CACHE BOOL "" FORCE)
 set(REBIT_MELONDS_ROLLBACK OFF CACHE BOOL "" FORCE)
 get_filename_component(MELONDS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(MELONDS_SOURCE_DIR "${MELONDS_ROOT}" CACHE PATH "" FORCE)
-add_subdirectory("${MELONDS_ROOT}/rebit/emscripten" runtime)
+add_subdirectory("${MELONDS_ROOT}/rebit/core" runtime)
 
 add_library(pocket_core STATIC pocket_core.cpp)
-target_include_directories(pocket_core PUBLIC "${MELONDS_ROOT}/rebit/include")
+target_include_directories(pocket_core PUBLIC "${MELONDS_ROOT}/rebit/include" PRIVATE "${MELONDS_ROOT}/src")
 target_link_libraries(pocket_core PRIVATE rebit_melonds_dual_runtime)
 target_compile_definitions(pocket_core PRIVATE
     POCKET_CORE_BUILD="${POCKET_CORE_BUILD}"
@@ -40,4 +40,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_executable(pocket_core_smoke smoke.c)
     target_link_libraries(pocket_core_smoke PRIVATE pocket_core)
     set_target_properties(pocket_core_smoke PROPERTIES C_STANDARD 11 LINKER_LANGUAGE CXX)
+    if(NOT CMAKE_CROSSCOMPILING)
+        add_executable(core_test ../tests/core_test.cpp)
+        target_link_libraries(core_test PRIVATE pocket_core)
+        set_target_properties(core_test PROPERTIES CXX_STANDARD 20)
+    endif()
 endif()

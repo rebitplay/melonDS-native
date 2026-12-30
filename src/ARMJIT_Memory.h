@@ -140,6 +140,9 @@ public:
     bool MapAtAddress(u32 addr) noexcept;
 
     static bool IsFastMemSupported();
+#if !defined(__SWITCH__) && !defined(_WIN32)
+    [[nodiscard]] bool IsShared() const noexcept { return Shared; }
+#endif
 
     static void RegisterFaultHandler();
     static void UnregisterFaultHandler();
@@ -189,6 +192,9 @@ private:
 
     static void SigsegvHandler(int sig, siginfo_t* info, void* rawContext);
     int MemoryFile = -1;
+    size_t MappedSize = 0;
+    // The console's memory can be mapped a second time, which the JIT's fast memory needs.
+    bool Shared = false;
 #endif
 #if defined(__ANDROID__)
     Platform::DynamicLibrary* Libandroid = nullptr;

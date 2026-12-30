@@ -10,7 +10,7 @@ if grep -nE '#include' <<<"$code" | grep -vE '<std(int|def)\.h>'; then echo "api
 if grep -nE '\b(JNIEnv|jobject|ANativeWindow|AAudio\w*|EGL\w*|MTL\w*|NSObject|EMSCRIPTEN\w*|retro_\w*|md_\w*)\b' <<<"$code"; then
     echo "api: types from outside the boundary" >&2; exit 1
 fi
-if grep -oE '\b[a-z_][A-Za-z0-9_]* *\(' <<<"$code" | tr -d ' (' | grep -vE '^(pk_[a-z0-9_]+|visibility|defined|__attribute__)$'; then
+if grep -oE '\b[a-z_][A-Za-z0-9_]* *\(' <<<"$code" | tr -d ' (' | grep -vE '^(pk_[a-z0-9_]+|visibility|defined|__attribute__|void)$'; then
     echo "api: public names start with pk_" >&2; exit 1
 fi
 echo "api: ok"

@@ -23,7 +23,7 @@ room never depends on the participant's operating system.
 ## Native SDK and proof build
 
 ```bash
-cmake -S rebit/emscripten -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake -S rebit/core -B build/native -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/native --parallel
 ./build/native/melonds_dual /authorized/game.nds 600 /tmp/melonds-dual
 ```
@@ -58,7 +58,7 @@ runtime under COOP/COEP because the local radio waits require pthreads and
 
 ```bash
 source /path/to/emsdk/emsdk_env.sh
-emcmake cmake -S rebit/emscripten -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
+emcmake cmake -S rebit/core -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build/wasm --parallel
 ```
 
@@ -75,8 +75,8 @@ Regenerate it after changing `src/ARM_InstrTable.h`, or verify it before a
 release build. The tests check all 4096 ARM and 1024 Thumb mappings:
 
 ```bash
-python3 rebit/emscripten/generate_arm_dispatch.py --check
-node --test rebit/emscripten/tests/arm-dispatch.test.cjs
+python3 rebit/core/generate_arm_dispatch.py --check
+node --test rebit/core/tests/arm-dispatch.test.cjs
 ```
 
 See [CPU_DISPATCH.md](CPU_DISPATCH.md) for the isolated build and A/B checks.
@@ -92,7 +92,7 @@ another console's handoff. The regression uses the actual scheduler without a
 ROM and covers both seats and the host's reply-wait path:
 
 ```bash
-cmake -S rebit/emscripten -B build/native-rollback -DREBIT_MELONDS_ROLLBACK=ON
+cmake -S rebit/core -B build/native-rollback -DREBIT_MELONDS_ROLLBACK=ON
 cmake --build build/native-rollback --parallel
 ctest --test-dir build/native-rollback --output-on-failure
 ```
@@ -109,7 +109,7 @@ transport.
 
 ```bash
 source /path/to/emsdk/emsdk_env.sh
-emcmake cmake -S rebit/emscripten -B build/wasm-cooperative -G Ninja \
+emcmake cmake -S rebit/core -B build/wasm-cooperative -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DREBIT_MELONDS_DUAL_COOPERATIVE=ON
 cmake --build build/wasm-cooperative --parallel

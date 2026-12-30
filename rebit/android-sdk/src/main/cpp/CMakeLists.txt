@@ -10,7 +10,7 @@ set(REBIT_MELONDS_DUAL_NATIVE_JIT OFF CACHE BOOL "" FORCE)
 set(MELONDS_SOURCE_DIR "${MELONDS_ROOT}" CACHE PATH "" FORCE)
 
 add_subdirectory(
-    "${MELONDS_ROOT}/rebit/emscripten"
+    "${MELONDS_ROOT}/rebit/core"
     "${CMAKE_CURRENT_BINARY_DIR}/rebit-melonds-runtime"
 )
 

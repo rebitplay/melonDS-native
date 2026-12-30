@@ -1,9 +1,10 @@
 #ifndef REBIT_MELONDS_DUAL_RUNTIME_INTERNAL_H
 #define REBIT_MELONDS_DUAL_RUNTIME_INTERNAL_H
 
+#include "rebit_melonds_dual.h"
+
 #include <atomic>
 #include <cstdint>
-#include <vector>
 
 namespace melonDS { class LocalMP; }
 
@@ -21,7 +22,8 @@ struct SlotContext
     std::uint64_t multiplayerCalls = 0;
     std::uint64_t replyBaseline = 0;
     bool awaitingReplies = false;
-    std::vector<std::uint8_t> latestSave;
+    // Counts every change of the battery save. The bytes themselves stay in the cartridge.
+    std::uint32_t saveGeneration = 0;
 };
 
 enum class MultiplayerOperation : std::uint8_t
@@ -57,7 +59,11 @@ void QueueExternalMultiplayerPacket(int instance, std::uint8_t type, std::uint16
                                     const std::uint8_t* data, std::uint32_t length,
                                     std::uint64_t timestamp) noexcept;
 void SignalStopped(void* userdata) noexcept;
-void StoreSave(const std::uint8_t* data, std::uint32_t length, void* userdata);
+extern md_log_callback LogSink;
+extern void* LogUser;
+void NoteSaveChanged(void* userdata) noexcept;
+// Null when generated code can run here; otherwise why not.
+const char* JitProblem() noexcept;
 
 }
 

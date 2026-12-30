@@ -19,7 +19,7 @@ HELPERS = {name: name for name in ["DataRead8", "DataRead16", "DataRead32", "Dat
 HELPERS.update(AddCyclesC="AddCycles_C", AddCyclesCI="AddCycles_CI",
                AddCyclesCD="AddCycles_CD", AddCyclesCDI="AddCycles_CDI")
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location("dispatch", ROOT / "rebit/emscripten/generate_arm_dispatch.py")
+spec = importlib.util.spec_from_file_location("dispatch", ROOT / "rebit/core/generate_arm_dispatch.py")
 dispatch = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dispatch)
 

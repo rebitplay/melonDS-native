@@ -77,6 +77,7 @@ find_package(Threads REQUIRED)
 set(REBIT_MELONDS_DUAL_RUNTIME_SOURCES
     src/melonds_dual.cpp
     src/platform.cpp
+    src/jit_probe.cpp
     "${MELONDS_SOURCE_DIR}/src/net/LocalMP.cpp"
 )
 

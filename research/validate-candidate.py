@@ -16,7 +16,7 @@ baseline = CLIENT / "public/cores/melonds_dual_cooperative" if reference_variant
 candidate = OUT / variant / "core"
 rom = ROOT.parent / "rebit/public/test-roms/Mario-Kart-DS-USA.nds"
 checkpoint = CLIENT / "artifacts/nds-review-2026-10-03/race.bin"
-proof = ROOT / "rebit/emscripten/tests/proof-cooperative-memory.cjs"
+proof = ROOT / "rebit/core/tests/proof-cooperative-memory.cjs"
 modules = RESULTS / "proof-modules"
 modules.mkdir(parents=True, exist_ok=True)
 # The client package is ESM, while the generated Emscripten loader is CommonJS
@@ -24,8 +24,8 @@ modules.mkdir(parents=True, exist_ok=True)
 shutil.copyfile(str(baseline) + ".js", modules / "pinned.cjs")
 shutil.copyfile(str(candidate) + ".js", modules / "candidate.cjs")
 
-subprocess.run(["node", "--test", "rebit/emscripten/tests/arm-dispatch.test.cjs",
-                "rebit/emscripten/tests/state-difference.test.cjs"], cwd=ROOT, check=True)
+subprocess.run(["node", "--test", "rebit/core/tests/arm-dispatch.test.cjs",
+                "rebit/core/tests/state-difference.test.cjs"], cwd=ROOT, check=True)
 subprocess.run(["node", str(proof), str(modules / "pinned.cjs"), str(baseline) + ".wasm",
                 str(modules / "candidate.cjs"), str(candidate) + ".wasm", str(rom), str(checkpoint),
                 str(RESULTS / "recovery-proof.json")], cwd=ROOT, check=True)

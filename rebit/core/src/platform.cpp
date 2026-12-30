@@ -14,6 +14,11 @@
 #include <string>
 #include <thread>
 
+#ifndef _WIN32
+#include <dlfcn.h>
+#include <pthread.h>
+#endif
+
 namespace melonDS::Platform
 {
 
@@ -41,7 +46,6 @@ struct Mutex
 };
 
 struct AACDecoder {};
-struct DynamicLibrary {};
 
 namespace
 {
@@ -223,18 +227,29 @@ void Log(LogLevel level, const char* format, ...)
 {
     if (level == LogLevel::Debug)
         return;
-    static std::mutex logMutex;
-    std::lock_guard<std::mutex> guard(logMutex);
-    std::fputs("[melonds_dual] ", stderr);
+    char line[512];
     std::va_list arguments;
     va_start(arguments, format);
-    std::vfprintf(stderr, format, arguments);
+    std::vsnprintf(line, sizeof(line), format, arguments);
     va_end(arguments);
+    line[std::strcspn(line, "\r\n")] = '\0';
+    static std::mutex logMutex;
+    std::lock_guard<std::mutex> guard(logMutex);
+    if (rebit::LogSink)
+        rebit::LogSink(static_cast<int>(level), line, rebit::LogUser);
+    else
+        std::fprintf(stderr, "[melonds_dual] %s\n", line);
 }
 
 Thread* Thread_Create(std::function<void()> function)
 {
-    return new Thread(std::move(function));
+    return new Thread([function = std::move(function)] {
+#ifdef __linux__
+        // An app finds the core's threads by this name, to tell the system how urgent they are.
+        pthread_setname_np(pthread_self(), "pk-core");
+#endif
+        function();
+    });
 }
 
 void Thread_Free(Thread* thread)
@@ -350,9 +365,9 @@ u64 GetUSCount()
     return static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - ClockEpoch).count());
 }
 
-void WriteNDSSave(const u8* data, u32 length, u32, u32, void* userdata)
+void WriteNDSSave(const u8*, u32, u32, u32, void* userdata)
 {
-    rebit::StoreSave(data, length, userdata);
+    rebit::NoteSaveChanged(userdata);
 }
 
 void WriteGBASave(const u8*, u32, u32, u32, void*) {}
@@ -521,8 +536,30 @@ void Addon_RumbleStart(u32, void*) {}
 void Addon_RumbleStop(void*) {}
 float Addon_MotionQuery(MotionQueryType, void*) { return 0.0f; }
 
-DynamicLibrary* DynamicLibrary_Load(const char*) { return nullptr; }
-void DynamicLibrary_Unload(DynamicLibrary*) {}
-void* DynamicLibrary_LoadFunction(DynamicLibrary*, const char*) { return nullptr; }
+// The JIT's memory on Android comes from libandroid's ASharedMemory_create, found this way.
+DynamicLibrary* DynamicLibrary_Load(const char* name)
+{
+#ifndef _WIN32
+    return reinterpret_cast<DynamicLibrary*>(dlopen(name, RTLD_NOW | RTLD_LOCAL));
+#else
+    return nullptr;
+#endif
+}
+
+void DynamicLibrary_Unload(DynamicLibrary* library)
+{
+#ifndef _WIN32
+    if (library) dlclose(library);
+#endif
+}
+
+void* DynamicLibrary_LoadFunction(DynamicLibrary* library, const char* name)
+{
+#ifndef _WIN32
+    return library ? dlsym(library, name) : nullptr;
+#else
+    return nullptr;
+#endif
+}
 
 }

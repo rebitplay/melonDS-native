@@ -468,7 +468,7 @@ InterpreterFunc InterpretTHUMB[ARMInstrInfo::tk_Count] =
 };
 #undef F
 
-ARMJIT::ARMJIT(melonDS::NDS& nds, std::optional<JITArgs> jit) noexcept : 
+ARMJIT::ARMJIT(melonDS::NDS& nds, std::optional<JITArgs> jit) :
         NDS(nds),
         Memory(nds),
         JITCompiler(nds),

@@ -38,7 +38,7 @@ inside a hot loop, not merely enabling `-msimd128`, which the core already uses.
 
 Source changes are in [GPU3D_Soft.h](src/GPU3D_Soft.h),
 [GPU3D_Soft.cpp](src/GPU3D_Soft.cpp), [ARM.cpp](src/ARM.cpp) and
-[CMakeLists.txt](rebit/emscripten/CMakeLists.txt).
+[CMakeLists.txt](rebit/core/CMakeLists.txt).
 
 ## Performance evidence
 
@@ -170,7 +170,7 @@ Build the control and quick variants:
 
 ```sh
 /home/daudau/Code/emsdk/upstream/emscripten/emcmake cmake \
-  -S rebit/emscripten -B build/speed -DCMAKE_BUILD_TYPE=Release \
+  -S rebit/core -B build/speed -DCMAKE_BUILD_TYPE=Release \
   -DREBIT_MELONDS_DUAL_COOPERATIVE=ON -DREBIT_MELONDS_DUAL_BUILD_CLI=OFF \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build/speed -j4
@@ -185,7 +185,7 @@ artifact. A full candidate build avoids relying only on that quick workflow:
 
 ```sh
 /home/daudau/Code/emsdk/upstream/emscripten/emcmake cmake \
-  -S rebit/emscripten -B build/simd-full -DCMAKE_BUILD_TYPE=Release \
+  -S rebit/core -B build/simd-full -DCMAKE_BUILD_TYPE=Release \
   -DREBIT_MELONDS_DUAL_COOPERATIVE=ON -DREBIT_MELONDS_DUAL_BUILD_CLI=OFF \
   -DREBIT_MELONDS_SIMD_ATTRIBUTES=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 cmake --build build/simd-full -j4
