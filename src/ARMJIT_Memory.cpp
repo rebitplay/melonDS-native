@@ -49,6 +49,7 @@
 #include "SPU.h"
 
 #include <stdlib.h>
+#include <new>
 
 /*
     We're handling fastmem here.
@@ -211,16 +212,20 @@ void ARMJIT_Memory::SigsegvHandler(int sig, siginfo_t* info, void* rawContext)
 
     ucontext_t* context = (ucontext_t*)rawContext;
 
-    FaultDescription desc {};
-    u8* curArea = (u8*)(NDS::Current->CurCPU == 0 ? NDS::Current->JIT.Memory.FastMem9Start : NDS::Current->JIT.Memory.FastMem7Start);
-
-    desc.EmulatedFaultAddr = (u8*)info->si_addr - curArea;
-    desc.FaultPC = (u8*)context->CONTEXT_PC;
-
-    if (FaultHandler(desc, *NDS::Current))
+    // A crash on a thread that runs no console is not ours: it goes to the handler from before.
+    if (NDS::Current)
     {
-        context->CONTEXT_PC = (u64)desc.FaultPC;
-        return;
+        FaultDescription desc {};
+        u8* curArea = (u8*)(NDS::Current->CurCPU == 0 ? NDS::Current->JIT.Memory.FastMem9Start : NDS::Current->JIT.Memory.FastMem7Start);
+
+        desc.EmulatedFaultAddr = (u8*)info->si_addr - curArea;
+        desc.FaultPC = (u8*)context->CONTEXT_PC;
+
+        if (FaultHandler(desc, *NDS::Current))
+        {
+            context->CONTEXT_PC = (u64)desc.FaultPC;
+            return;
+        }
     }
 
     struct sigaction* oldSa;
@@ -889,6 +894,22 @@ ARMJIT_Memory::ARMJIT_Memory(melonDS::NDS& nds) : NDS(nds)
     }
 #else
     MemoryBase = (u8*)mmap(nullptr, VirtmemAreaSize, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    if (MemoryBase == MAP_FAILED)
+    {
+        // No room for the two address spaces: the console's memory alone, for the interpreter.
+        Log(LogLevel::Error, "No address space for fast memory (%s)\n", strerror(errno));
+        MappedSize = MemoryTotalSize;
+        MemoryBase = (u8*)mmap(nullptr, MappedSize, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+        if (MemoryBase == MAP_FAILED)
+        {
+            MemoryBase = nullptr;
+            ARMJIT_Global::DeInit();
+            throw std::bad_alloc();
+        }
+        FastMem9Start = FastMem7Start = nullptr;
+        return;
+    }
+    MappedSize = VirtmemAreaSize;
 
 #if defined(__ANDROID__)
     Libandroid = Platform::DynamicLibrary_Load("libandroid.so");
@@ -916,12 +937,28 @@ ARMJIT_Memory::ARMJIT_Memory(melonDS::NDS& nds) : NDS(nds)
     }
     shm_unlink(fastmemPidName);
 #endif
+#if !defined(__ANDROID__)
+    // ASharedMemory has its size from the start.
     if (ftruncate(MemoryFile, MemoryTotalSize) < 0)
     {
         Log(LogLevel::Error, "Failed to allocate memory using ftruncate! (%s)", strerror(errno));
     }
+#endif
 
-    mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, MemoryFile, 0);
+    Shared = MemoryFile >= 0
+        && mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, MemoryFile, 0) != MAP_FAILED;
+    if (!Shared)
+    {
+        // Memory that cannot be mapped twice still runs the interpreter.
+        Log(LogLevel::Error, "No shared memory for fast memory (%s)\n", strerror(errno));
+        if (mmap(MemoryBase, MemoryTotalSize, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE | MAP_FIXED, -1, 0) == MAP_FAILED)
+        {
+            munmap(MemoryBase, MappedSize);
+            MemoryBase = nullptr;
+            ARMJIT_Global::DeInit();
+            throw std::bad_alloc();
+        }
+    }
 #endif
     FastMem9Start = MemoryBase+MemoryTotalSize;
     FastMem7Start = static_cast<u8*>(FastMem9Start)+AddrSpaceSize;
@@ -974,7 +1011,7 @@ ARMJIT_Memory::~ARMJIT_Memory() noexcept
 #else
     if (MemoryBase)
     {
-        munmap(MemoryBase, VirtmemAreaSize);
+        munmap(MemoryBase, MappedSize);
         MemoryBase = nullptr;
         FastMem9Start = nullptr;
         FastMem7Start = nullptr;

@@ -14,6 +14,10 @@
 #include <string>
 #include <thread>
 
+#ifndef _WIN32
+#include <dlfcn.h>
+#endif
+
 namespace melonDS::Platform
 {
 
@@ -41,7 +45,6 @@ struct Mutex
 };
 
 struct AACDecoder {};
-struct DynamicLibrary {};
 
 namespace
 {
@@ -521,8 +524,30 @@ void Addon_RumbleStart(u32, void*) {}
 void Addon_RumbleStop(void*) {}
 float Addon_MotionQuery(MotionQueryType, void*) { return 0.0f; }
 
-DynamicLibrary* DynamicLibrary_Load(const char*) { return nullptr; }
-void DynamicLibrary_Unload(DynamicLibrary*) {}
-void* DynamicLibrary_LoadFunction(DynamicLibrary*, const char*) { return nullptr; }
+// The JIT's memory on Android comes from libandroid's ASharedMemory_create, found this way.
+DynamicLibrary* DynamicLibrary_Load(const char* name)
+{
+#ifndef _WIN32
+    return reinterpret_cast<DynamicLibrary*>(dlopen(name, RTLD_NOW | RTLD_LOCAL));
+#else
+    return nullptr;
+#endif
+}
+
+void DynamicLibrary_Unload(DynamicLibrary* library)
+{
+#ifndef _WIN32
+    if (library) dlclose(library);
+#endif
+}
+
+void* DynamicLibrary_LoadFunction(DynamicLibrary* library, const char* name)
+{
+#ifndef _WIN32
+    return library ? dlsym(library, name) : nullptr;
+#else
+    return nullptr;
+#endif
+}
 
 }
