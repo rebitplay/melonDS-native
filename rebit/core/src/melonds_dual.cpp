@@ -6,6 +6,7 @@
 #include "LocalMP.h"
 #include "NDS.h"
 #include "NDSCart.h"
+#include "Platform.h"
 #include "Savestate.h"
 #include "SPI_Firmware.h"
 
@@ -44,7 +45,7 @@ namespace rebit
 namespace
 {
 
-constexpr int MinimumPlayers = 2;
+constexpr int MinimumPlayers = 1;
 constexpr int MaximumPlayers = 4;
 constexpr int ScreenWidth = 256;
 constexpr int ScreenHeight = 192;
@@ -141,6 +142,12 @@ struct Runtime
     bool loaded = false;
     double lastFrameMs = 0.0;
     int bootProfile = REBIT_MELONDS_DUAL_BOOT_REPLICATED;
+    // The frame barrier was dropped, so the consoles may have drifted apart. Only a checkpoint makes them equal again.
+    bool faulted = false;
+    // For the next load (md_set_cpu_mode, md_set_clock); every console of a session gets the same.
+    bool jitRequested = false;
+    bool jitRunning = false;
+    std::array<int, 6> clock {2000, 1, 1, 0, 0, 0};
     // Per-player cartridges written by md_stage_rom() and consumed by
     // md_load_staged().
     std::array<std::unique_ptr<std::uint8_t[]>, MaximumPlayers> stagedRoms {};
@@ -454,8 +461,6 @@ struct CheckpointSlot
     std::uint32_t stateLength = 0;
 };
 
-void CopyFramebuffer(Slot& slot);
-
 bool RuntimeAtCheckpointBoundary()
 {
     return !State.multiplayerFrameActive.load(std::memory_order_acquire)
@@ -658,8 +663,8 @@ bool ImportCheckpoint(std::uint8_t* data, std::uint32_t length)
         slot.context.multiplayerCalls = slots[player].counters[4];
         slot.context.replyBaseline = slots[player].replyBaseline;
         slot.context.awaitingReplies = slots[player].awaitingReplies;
-        CopyFramebuffer(slot);
     }
+    State.faulted = false;
 #ifdef REBIT_MELONDS_DETERMINISTIC
     ClearPresentationAudio();
 #endif
@@ -760,6 +765,17 @@ bool RunCooperativeFrame()
     }
 }
 #else
+void RunConsole(Slot& slot, const InputState& input)
+{
+    slot.console->SetKeyMask(input.keys);
+    if (input.touching)
+        slot.console->TouchScreen(input.touchX, input.touchY);
+    else
+        slot.console->ReleaseScreen();
+    slot.console->RunFrame();
+    CompleteMultiplayerFrame(slot.context.id);
+}
+
 void WorkerLoop(Slot* slot)
 {
     std::unique_lock<std::mutex> lock(State.frameMutex);
@@ -773,13 +789,7 @@ void WorkerLoop(Slot* slot)
         const InputState input = slot->input;
         lock.unlock();
 
-        slot->console->SetKeyMask(input.keys);
-        if (input.touching)
-            slot->console->TouchScreen(input.touchX, input.touchY);
-        else
-            slot->console->ReleaseScreen();
-        slot->console->RunFrame();
-        CompleteMultiplayerFrame(slot->context.id);
+        RunConsole(*slot, input);
 
         lock.lock();
         ++State.completed;
@@ -840,6 +850,8 @@ void StopRuntime()
     State.multiplayerReplySequence.store(0, std::memory_order_release);
     State.schedulerJitterProfile.store(0, std::memory_order_relaxed);
     State.loaded = false;
+    State.faulted = false;
+    State.jitRunning = false;
     State.lastFrameMs = 0.0;
     State.bootProfile = REBIT_MELONDS_DUAL_BOOT_REPLICATED;
 #ifdef REBIT_MELONDS_DUAL_COOPERATIVE
@@ -873,6 +885,21 @@ std::unique_ptr<melonDS::ARM9BIOSImage> MakeARM9BIOS(const FirmwareAssets& asset
         std::memcpy(image->data(), assets.bios9, image->size());
     }
     return image;
+}
+
+void SetConsoleClock(melonDS::NDS& console)
+{
+    const auto& clock = State.clock;
+    console.RTC.SetDateTime(clock[0], clock[1], clock[2], clock[3], clock[4], clock[5]);
+}
+
+// Before the consoles of a session are made: the JIT where it was asked for and works.
+void ChooseCpuMode()
+{
+    const char* problem = State.jitRequested ? JitProblem() : nullptr;
+    if (problem)
+        melonDS::Platform::Log(melonDS::Platform::LogLevel::Warn, "no JIT, using the interpreter: %s\n", problem);
+    State.jitRunning = State.jitRequested && !problem;
 }
 
 std::unique_ptr<melonDS::NDS> CreateConsole(
@@ -934,16 +961,19 @@ std::unique_ptr<melonDS::NDS> CreateConsole(
     arguments.ARM7BIOS = std::move(arm7Bios);
     arguments.ARM9BIOS = std::move(arm9Bios);
     arguments.Firmware = std::move(firmware);
-#ifdef REBIT_MELONDS_DUAL_NATIVE_JIT
-    arguments.JIT = melonDS::JITArgs();
-#else
-    arguments.JIT = std::nullopt;
-#endif
+    arguments.JIT = State.jitRunning ? std::optional(melonDS::JITArgs()) : std::nullopt;
     arguments.BitDepth = melonDS::AudioBitDepth::_16Bit;
     arguments.Interpolation = melonDS::AudioInterpolation::None;
     arguments.OutputSampleRate = 48000.0;
 
     auto console = std::make_unique<melonDS::NDS>(std::move(arguments), &slot.context);
+#ifdef REBIT_MELONDS_DUAL_NATIVE_JIT
+    if (State.jitRunning && !console->JIT.Memory.IsShared())
+    {
+        console->SetJITArgs(std::nullopt);
+        State.jitRunning = false;
+    }
+#endif
     if (needsRom)
     {
         auto cart = melonDS::NDSCart::ParseROM(rom, romLength, &slot.context);
@@ -952,7 +982,7 @@ std::unique_ptr<melonDS::NDS> CreateConsole(
         console->SetNDSCart(std::move(cart));
     }
     console->Reset();
-    console->RTC.SetDateTime(2000, 1, 1, 0, 0, 0);
+    SetConsoleClock(*console);
     if (needsRom)
         console->SetupDirectBoot("rebit.nds");
     console->Start();
@@ -1223,13 +1253,14 @@ void SignalStopped(void* userdata) noexcept
         context->stopped = true;
 }
 
-void StoreSave(const std::uint8_t* data, std::uint32_t length, void* userdata)
+void NoteSaveChanged(void* userdata) noexcept
 {
-    auto* context = Context(userdata);
-    if (!context || !data || length == 0)
-        return;
-    context->latestSave.assign(data, data + length);
+    if (auto* context = Context(userdata))
+        ++context->saveGeneration;
 }
+
+md_log_callback LogSink = nullptr;
+void* LogUser = nullptr;
 
 }
 
@@ -1280,7 +1311,7 @@ REBIT_EXPORT int md_load_with_profile(
         || (bootProfile != REBIT_MELONDS_DUAL_BOOT_REPLICATED && (players < 1 || players > MaximumPlayers)))
     {
         State.error = bootProfile == REBIT_MELONDS_DUAL_BOOT_REPLICATED
-            ? "NDS Local Wireless requires between two and four players."
+            ? "A session has between one and four consoles."
             : "NDS Download Play requires between one and four emulated consoles.";
         return 0;
     }
@@ -1302,6 +1333,7 @@ REBIT_EXPORT int md_load_with_profile(
             .firmware = firmware,
             .firmwareLength = firmwareLength,
         };
+        ChooseCpuMode();
         State.multiplayer = std::make_unique<melonDS::LocalMP>();
         State.multiplayer->SetRecvTimeout(LocalMultiplayerReceiveTimeoutMs);
         const std::uint64_t seed = static_cast<std::uint64_t>(seedLow) | (static_cast<std::uint64_t>(seedHigh) << 32);
@@ -1329,8 +1361,10 @@ REBIT_EXPORT int md_load_with_profile(
         }
 
 #ifndef REBIT_MELONDS_DUAL_COOPERATIVE
-        for (auto& slot : State.slots)
-            slot->worker = std::thread(WorkerLoop, slot.get());
+        // One console runs on the caller's thread and has nobody to wait for.
+        if (State.slots.size() > 1)
+            for (auto& slot : State.slots)
+                slot->worker = std::thread(WorkerLoop, slot.get());
 #endif
 
         State.bootProfile = bootProfile;
@@ -1483,7 +1517,7 @@ REBIT_EXPORT int md_load_staged(int players, std::uint32_t seedLow, std::uint32_
 
     if (players < MinimumPlayers || players > MaximumPlayers)
     {
-        State.error = "NDS Local Wireless requires between two and four players.";
+        State.error = "A session has between one and four consoles.";
         return 0;
     }
     if (!roms[0] || lengths[0] < 4096)
@@ -1510,6 +1544,7 @@ REBIT_EXPORT int md_load_staged(int players, std::uint32_t seedLow, std::uint32_
 
     try
     {
+        ChooseCpuMode();
         State.multiplayer = std::make_unique<melonDS::LocalMP>();
         State.multiplayer->SetRecvTimeout(LocalMultiplayerReceiveTimeoutMs);
         const std::uint64_t seed = static_cast<std::uint64_t>(seedLow) | (static_cast<std::uint64_t>(seedHigh) << 32);
@@ -1546,8 +1581,10 @@ REBIT_EXPORT int md_load_staged(int players, std::uint32_t seedLow, std::uint32_
         for (auto& nickname : State.stagedNicknames) nickname.clear();
 
 #ifndef REBIT_MELONDS_DUAL_COOPERATIVE
-        for (auto& slot : State.slots)
-            slot->worker = std::thread(WorkerLoop, slot.get());
+        // One console runs on the caller's thread and has nobody to wait for.
+        if (State.slots.size() > 1)
+            for (auto& slot : State.slots)
+                slot->worker = std::thread(WorkerLoop, slot.get());
 #endif
 
         State.bootProfile = REBIT_MELONDS_DUAL_BOOT_REPLICATED;
@@ -1691,6 +1728,11 @@ REBIT_EXPORT int md_run_frame()
     using namespace rebit;
     if (!State.loaded || State.slots.empty())
         return 0;
+    if (State.faulted)
+    {
+        State.error = "The consoles lost step with each other; a checkpoint is needed.";
+        return 0;
+    }
 #ifdef REBIT_MELONDS_ROLLBACK
     for (const auto& slot : State.slots)
         if (!slot->console->GetRenderer().RollbackHealthy())
@@ -1717,6 +1759,12 @@ REBIT_EXPORT int md_run_frame()
     }
 #else
     BeginMultiplayerFrame();
+    if (State.slots.size() == 1)
+    {
+        auto& slot = *State.slots.front();
+        RunConsole(slot, slot.input);
+    }
+    else
     {
         std::unique_lock<std::mutex> lock(State.frameMutex);
         State.completed = 0;
@@ -1732,16 +1780,17 @@ REBIT_EXPORT int md_run_frame()
             // frame produced through a wall-clock-dependent emergency schedule.
             RollbackFaulted = true;
 #endif
-            // Never strand the browser on a starved LocalMP turn. Cancelling
-            // only the per-frame turn barrier lets both consoles finish; the
-            // periodic cross-peer hash and checkpoint protocol repair any
-            // state divergence caused by this emergency path.
+            // Dropping the turn barrier lets every console finish its frame, in an order that is no longer the
+            // agreed one. The session stops here until a checkpoint puts the consoles back in step.
+            State.faulted = true;
             CancelMultiplayerFrame();
             if (!State.frameComplete.wait_for(lock, MultiplayerRecoveryWatchdog, completed))
             {
                 State.error = "NDS Local Wireless console workers did not finish a synchronized frame.";
                 return 0;
             }
+            State.error = "A console stood still for too long, so the consoles may have lost step.";
+            return 0;
         }
     }
 #endif
@@ -2003,8 +2052,105 @@ REBIT_EXPORT int md_import_save(int player, const std::uint8_t* data, std::uint3
     for (auto& record : rebit::RollbackRing) record.frame = UINT32_MAX;
 #endif
     slot->console->SetNDSSave(data, length);
-    slot->context.latestSave.assign(data, data + length);
     return 1;
+}
+
+REBIT_EXPORT std::uint32_t md_save_generation(int player)
+{
+    auto* slot = rebit::GetSlot(player);
+    return slot ? slot->context.saveGeneration : 0;
+}
+
+REBIT_EXPORT int md_screens(int player, const std::uint32_t** top, const std::uint32_t** bottom)
+{
+    void* screens[2] = {};
+    auto* slot = rebit::GetSlot(player);
+    if (!slot || !slot->console->GPU.GetFramebuffers(&screens[0], &screens[1]) || !screens[0] || !screens[1])
+        return 0;
+    *top = static_cast<const std::uint32_t*>(screens[0]);
+    *bottom = static_cast<const std::uint32_t*>(screens[1]);
+    return 1;
+}
+
+REBIT_EXPORT int md_audio_read_into(std::int16_t* output, int maximumFrames)
+{
+    auto* slot = rebit::GetSlot(rebit::State.visiblePlayer);
+    return slot && output && maximumFrames > 0 ? slot->console->SPU.ReadOutput(output, maximumFrames) : 0;
+}
+
+REBIT_EXPORT void md_set_cpu_mode(int jit)
+{
+    rebit::State.jitRequested = jit != 0;
+}
+
+REBIT_EXPORT int md_cpu_jit()
+{
+    return rebit::State.jitRunning ? 1 : 0;
+}
+
+REBIT_EXPORT const char* md_jit_problem()
+{
+    return rebit::JitProblem();
+}
+
+REBIT_EXPORT void md_set_clock(int year, int month, int day, int hour, int minute, int second)
+{
+    rebit::State.clock = {year, month, day, hour, minute, second};
+    for (auto& slot : rebit::State.slots)
+        rebit::SetConsoleClock(*slot->console);
+}
+
+REBIT_EXPORT int md_stopped(int player)
+{
+    auto* slot = rebit::GetSlot(player);
+    return slot && slot->context.stopped ? 1 : 0;
+}
+
+REBIT_EXPORT void md_reset()
+{
+    for (auto& slot : rebit::State.slots)
+    {
+        // The cartridge keeps its battery save, as when the power goes off and on.
+        slot->console->Reset();
+        rebit::SetConsoleClock(*slot->console);
+        slot->console->SetupDirectBoot("rebit.nds");
+        slot->console->Start();
+        slot->context.stopped = false;
+        slot->input = {};
+    }
+}
+
+// One console's state, without the radio between consoles: what a player keeps in a slot.
+REBIT_EXPORT std::uint32_t md_export_console(int player, std::uint8_t* output, std::uint32_t capacity)
+{
+    auto* slot = rebit::GetSlot(player);
+    if (!slot || !rebit::RuntimeAtCheckpointBoundary())
+        return 0;
+    if (!output)
+    {
+        melonDS::Savestate state;
+        return !state.Error && slot->console->DoSavestate(&state) && !state.Error ? state.Length() : 0;
+    }
+    melonDS::Savestate state(output, capacity, true);
+    return !state.Error && slot->console->DoSavestate(&state) && !state.Error ? state.Length() : 0;
+}
+
+REBIT_EXPORT int md_import_console(int player, const std::uint8_t* data, std::uint32_t length)
+{
+    auto* slot = rebit::GetSlot(player);
+    if (!slot || !data || !length || !rebit::RuntimeAtCheckpointBoundary())
+        return 0;
+    const std::uint32_t saveLength = slot->console->GetNDSSaveLength();
+    // Loading only reads the buffer.
+    melonDS::Savestate state(const_cast<std::uint8_t*>(data), length, false);
+    return !state.Error && slot->console->DoSavestate(&state) && !state.Error
+        && slot->console->GetNDSSaveLength() == saveLength;
+}
+
+REBIT_EXPORT void md_set_log(md_log_callback callback, void* user)
+{
+    rebit::LogUser = user;
+    rebit::LogSink = callback;
 }
 
 REBIT_EXPORT int md_export_checkpoint()

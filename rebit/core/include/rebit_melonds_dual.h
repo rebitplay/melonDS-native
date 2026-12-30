@@ -55,6 +55,19 @@ int md_stage_download_play(int player);
 uint8_t* md_stage_system_file(int kind, uint32_t length);
 /* The DS nickname (UTF-16 code units, up to 10) a seat's console shows, staged before md_load_staged. */
 int md_stage_nickname(int player, const uint16_t* units, uint32_t count);
+/* For the next load. The JIT is only used where it works: md_cpu_jit() says what runs,
+ * md_jit_problem() why it cannot (NULL when it can). */
+void md_set_cpu_mode(int jit);
+int md_cpu_jit(void);
+const char* md_jit_problem(void);
+/* The consoles' clock, for the next load and for what already runs. */
+void md_set_clock(int year, int month, int day, int hour, int minute, int second);
+void md_reset(void);
+/* The game switched its console off, or crashed it. */
+int md_stopped(int player);
+/* level: 1 info, 2 warning, 3 error. Called from any thread. */
+typedef void (*md_log_callback)(int level, const char* message, void* user);
+void md_set_log(md_log_callback callback, void* user);
 int md_boot_profile(void);
 void md_destroy(void);
 int md_is_loaded(void);
@@ -73,6 +86,8 @@ int md_run_frame(void);
 uint32_t md_frame(int player);
 
 const uint32_t* md_framebuffer(int player);
+/* The two pictures as the renderer keeps them (BGRA, 256x192), valid until the next frame. */
+int md_screens(int player, const uint32_t** top, const uint32_t** bottom);
 int md_width(void);
 int md_height(void);
 
@@ -87,9 +102,18 @@ const int16_t* md_audio_buffer(void);
 int md_audio_read_player(int player, int maximum_frames);
 #endif
 
+/* Straight into the caller's buffer, S16 stereo; returns the frames written. */
+int md_audio_read_into(int16_t* output, int maximum_frames);
+
 uint32_t md_save_size(int player);
+/* Goes up with every change of the battery save. */
+uint32_t md_save_generation(int player);
 const uint8_t* md_save_data(int player);
 int md_import_save(int player, const uint8_t* data, uint32_t length);
+
+/* One console alone. With no output, export returns the size it needs. */
+uint32_t md_export_console(int player, uint8_t* output, uint32_t capacity);
+int md_import_console(int player, const uint8_t* data, uint32_t length);
 
 int md_export_checkpoint(void);
 uint32_t md_checkpoint_size(void);

@@ -29,7 +29,7 @@ set(MELONDS_SOURCE_DIR "${MELONDS_ROOT}" CACHE PATH "" FORCE)
 add_subdirectory("${MELONDS_ROOT}/rebit/core" runtime)
 
 add_library(pocket_core STATIC pocket_core.cpp)
-target_include_directories(pocket_core PUBLIC "${MELONDS_ROOT}/rebit/include")
+target_include_directories(pocket_core PUBLIC "${MELONDS_ROOT}/rebit/include" PRIVATE "${MELONDS_ROOT}/src")
 target_link_libraries(pocket_core PRIVATE rebit_melonds_dual_runtime)
 target_compile_definitions(pocket_core PRIVATE
     POCKET_CORE_BUILD="${POCKET_CORE_BUILD}"
@@ -40,4 +40,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     add_executable(pocket_core_smoke smoke.c)
     target_link_libraries(pocket_core_smoke PRIVATE pocket_core)
     set_target_properties(pocket_core_smoke PROPERTIES C_STANDARD 11 LINKER_LANGUAGE CXX)
+    if(NOT CMAKE_CROSSCOMPILING)
+        add_executable(core_test ../tests/core_test.cpp)
+        target_link_libraries(core_test PRIVATE pocket_core)
+        set_target_properties(core_test PROPERTIES CXX_STANDARD 20)
+    endif()
 endif()

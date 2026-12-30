@@ -5,7 +5,7 @@ The Nintendo DS core of Rebit's native app (`rebitplay/rebit-pocket`). The web c
 ```bash
 rebit/checks/api-boundary.sh          # pocket_core.h is plain C
 rebit/checks/no-web.sh                # no files of the web cores
-rebit/scripts/host.sh                 # build here and run the smoke test
+rebit/scripts/host.sh                 # build here and run the tests (needs Node)
 rebit/scripts/android.sh arm64-v8a    # build with the NDK in rebit/scripts/ndk-version
 rebit/scripts/ios.sh                  # Mac only, not run yet
 ```

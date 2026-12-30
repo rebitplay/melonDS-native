@@ -23,14 +23,16 @@ Add a line for every change to `src/`, and for every fix taken from the web repo
 
 M0 changes nothing in `src/` or `rebit/emscripten`. It adds `rebit/include`, `rebit/native`, `rebit/scripts` and `rebit/checks`.
 
-## Needed in M1
+M1, all of it covered by `rebit/tests` (`rebit/scripts/host.sh`); two consoles give the same state hash as before.
 
-| # | What is wrong | Fix |
+| # | Change | Where |
 | --- | --- | --- |
-| P1 | `DynamicLibrary_Load` in `rebit/core/src/platform.cpp` always answers null, so the JIT's memory on Android falls back to `/dev/ashmem`, which Android 10 and later refuse. It builds, and probably crashes. Not tried on a phone | `dlopen` and `dlsym` |
-| P2 | `md_load` wants two consoles or more | a mode with one |
-| P3 | JIT or interpreter is chosen at build time | choose when loading |
-| P4 | After 2 s without progress the frame barrier is dropped and the consoles may drift apart unnoticed | report it as a fault |
-| P5 | `md_framebuffer` swaps the colours of every pixel on the CPU | hand out the screens, swap in the shader |
-| P6 | Nothing says that the battery save changed | a counter |
-| P7 | The log goes to stderr | a callback |
+| P1 | `DynamicLibrary_*` really load, so the JIT's memory on Android comes from `ASharedMemory_create`. Without shared memory or without 8 GB of address space a console gets plain memory and runs the interpreter. A crash on a thread without a console goes on to the handler from before instead of failing inside ours | `src/ARMJIT_Memory.*`, `src/ARMJIT.*`, `src/NDS.*` (constructors may throw), `platform.cpp` |
+| P2 | One console, run on the caller's thread | `melonds_dual.cpp` |
+| P3 | JIT or interpreter for each load. `jit_probe.cpp` runs a small piece of generated code first; where that fails the interpreter runs | `melonds_dual.cpp`, `jit_probe.cpp` |
+| P4 | A dropped frame barrier is a fault: no more frames until a checkpoint is imported | `melonds_dual.cpp` |
+| P5 | `md_screens` hands out the renderer's own pictures, BGRA | `melonds_dual.cpp` |
+| P6 | `md_save_generation`; the save is no longer copied with every write | `melonds_dual.cpp`, `platform.cpp` |
+| P7 | `md_set_log` | `platform.cpp` |
+
+Also new: a clock from the app, reset, and one console's state. The JIT on ARM64 has not run on a phone yet.

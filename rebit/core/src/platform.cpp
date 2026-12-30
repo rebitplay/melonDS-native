@@ -226,13 +226,18 @@ void Log(LogLevel level, const char* format, ...)
 {
     if (level == LogLevel::Debug)
         return;
-    static std::mutex logMutex;
-    std::lock_guard<std::mutex> guard(logMutex);
-    std::fputs("[melonds_dual] ", stderr);
+    char line[512];
     std::va_list arguments;
     va_start(arguments, format);
-    std::vfprintf(stderr, format, arguments);
+    std::vsnprintf(line, sizeof(line), format, arguments);
     va_end(arguments);
+    line[std::strcspn(line, "\r\n")] = '\0';
+    static std::mutex logMutex;
+    std::lock_guard<std::mutex> guard(logMutex);
+    if (rebit::LogSink)
+        rebit::LogSink(static_cast<int>(level), line, rebit::LogUser);
+    else
+        std::fprintf(stderr, "[melonds_dual] %s\n", line);
 }
 
 Thread* Thread_Create(std::function<void()> function)
@@ -353,9 +358,9 @@ u64 GetUSCount()
     return static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - ClockEpoch).count());
 }
 
-void WriteNDSSave(const u8* data, u32 length, u32, u32, void* userdata)
+void WriteNDSSave(const u8*, u32, u32, u32, void* userdata)
 {
-    rebit::StoreSave(data, length, userdata);
+    rebit::NoteSaveChanged(userdata);
 }
 
 void WriteGBASave(const u8*, u32, u32, u32, void*) {}
