@@ -27,7 +27,7 @@ M1, all of it covered by `rebit/tests` (`rebit/scripts/host.sh`); two consoles g
 
 | # | Change | Where |
 | --- | --- | --- |
-| P1 | `DynamicLibrary_*` really load, so the JIT's memory on Android comes from `ASharedMemory_create`. Without shared memory or without 8 GB of address space a console gets plain memory and runs the interpreter. A crash on a thread without a console goes on to the handler from before instead of failing inside ours | `src/ARMJIT_Memory.*`, `src/ARMJIT.*`, `src/NDS.*` (constructors may throw), `platform.cpp` |
+| P1 | `DynamicLibrary_*` really load, so the JIT's memory on Android comes from `ASharedMemory_create`. Without shared memory or without 8 GB of address space a console gets plain memory and runs the interpreter. A crash that is not the JIT's own goes on to the handler from before; ours used to fail in it, or to return into the same fault for ever | `src/ARMJIT_Memory.*`, `src/ARMJIT.*`, `src/NDS.*` (constructors may throw), `platform.cpp` |
 | P2 | One console, run on the caller's thread | `melonds_dual.cpp` |
 | P3 | JIT or interpreter for each load. `jit_probe.cpp` runs a small piece of generated code first; where that fails the interpreter runs | `melonds_dual.cpp`, `jit_probe.cpp` |
 | P4 | A dropped frame barrier is a fault: no more frames until a checkpoint is imported | `melonds_dual.cpp` |

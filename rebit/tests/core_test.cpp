@@ -2,7 +2,7 @@
  * Drives pocket_core.h as an app does, with the generated test game.
  *   core_test <game.nds> <mode>
  * Modes: interpreter, jit, no-exec (the system refuses generated code), no-space (no room for fast
- * memory), stall (a console that stands still). Each is its own process.
+ * memory), stall (consoles that stand still), crash. Each is its own process.
  */
 #include "pocket_core.h"
 
@@ -21,6 +21,7 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -254,6 +255,30 @@ void Stall(const Bytes& rom)
     pk_destroy(session);
 }
 
+/* A crash that is not the JIT's own ends the process, also while a console exists. */
+void Crash(const Bytes& rom)
+{
+    pk_session* session = Load(rom, PK_CPU_JIT);
+    Run(session, 10);
+    for (const bool sent : {true, false})
+    {
+        const pid_t child = fork();
+        if (!child)
+        {
+            const rlimit none {0, 0};
+            setrlimit(RLIMIT_CORE, &none);
+            alarm(5); // a handler that only returns would never end
+            if (sent) kill(getpid(), SIGSEGV);
+            else *reinterpret_cast<volatile int*>(0x8000000000000010ULL) = 1; // no mapping error: the address is no address
+            _exit(0);
+        }
+        int status = 0;
+        waitpid(child, &status, 0);
+        CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV);
+    }
+    pk_destroy(session);
+}
+
 int main(int count, char** arguments)
 {
     if (count != 3) return 2;
@@ -263,6 +288,7 @@ int main(int count, char** arguments)
     if (mode == "interpreter") Play(rom, PK_CPU_INTERPRETER);
     else if (mode == "jit") Play(rom, PK_CPU_JIT);
     else if (mode == "stall") Stall(rom);
+    else if (mode == "crash") Crash(rom);
     else if (mode == "no-exec")
     {
         if (prctl(65 /* PR_SET_MDWE */, 1 /* MDWE_REFUSE_EXEC_GAIN */, 0, 0, 0) != 0)

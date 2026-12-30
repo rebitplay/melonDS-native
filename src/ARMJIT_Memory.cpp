@@ -204,16 +204,11 @@ void ARMJIT_Memory::SigsegvHandler(int sig, siginfo_t* info, void* rawContext)
         // We are not interested in other signals - handle it as usual.
         return;
     }
-    if (info->si_code != SEGV_MAPERR && info->si_code != SEGV_ACCERR)
-    {
-        // Huh? Return.
-        return;
-    }
-
     ucontext_t* context = (ucontext_t*)rawContext;
 
-    // A crash on a thread that runs no console is not ours: it goes to the handler from before.
-    if (NDS::Current)
+    // Only a bad access of a console's own code is ours. Everything else goes to the handler from before; returning
+    // instead would run into the same fault again, for ever.
+    if (NDS::Current && (info->si_code == SEGV_MAPERR || info->si_code == SEGV_ACCERR))
     {
         FaultDescription desc {};
         u8* curArea = (u8*)(NDS::Current->CurCPU == 0 ? NDS::Current->JIT.Memory.FastMem9Start : NDS::Current->JIT.Memory.FastMem7Start);
@@ -242,6 +237,9 @@ void ARMJIT_Memory::SigsegvHandler(int sig, siginfo_t* info, void* rawContext)
     if (oldSa->sa_handler == SIG_DFL)
     {
       signal(sig, SIG_DFL);
+      // A fault comes again by itself. A signal that somebody sent does not.
+      if (info->si_code <= 0)
+        raise(sig);
       return;
     }
     if (oldSa->sa_handler == SIG_IGN)

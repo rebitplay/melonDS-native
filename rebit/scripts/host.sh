@@ -12,5 +12,5 @@ nice -n 10 cmake --build "$out" -j"$jobs" >"$out.build.log" 2>&1 || { tail -40 "
 "$out/pocket_core_smoke"
 node "$root/rebit/tests/make-rom.mjs" "$out/test.nds"
 tests=()
-for mode in interpreter jit no-exec no-space stall; do "$out/core_test" "$out/test.nds" "$mode" & tests+=($!); done
+for mode in interpreter jit no-exec no-space stall crash; do "$out/core_test" "$out/test.nds" "$mode" & tests+=($!); done
 for test in "${tests[@]}"; do wait "$test"; done
