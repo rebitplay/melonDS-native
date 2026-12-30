@@ -19,14 +19,14 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # No fused multiply-add of the compiler's choosing: every device of a room must calculate the same.
 add_compile_options(-ffp-contract=off)
 
-# The runtime's own project (rebit/emscripten, named after where it began) builds natively as is.
+# The console runtime: several DS consoles, their radio, checkpoints.
 set(REBIT_MELONDS_DUAL_NATIVE_JIT ${POCKET_JIT} CACHE BOOL "" FORCE)
 set(REBIT_MELONDS_DUAL_BUILD_CLI OFF CACHE BOOL "" FORCE)
 set(REBIT_MELONDS_DUAL_COOPERATIVE OFF CACHE BOOL "" FORCE)
 set(REBIT_MELONDS_ROLLBACK OFF CACHE BOOL "" FORCE)
 get_filename_component(MELONDS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(MELONDS_SOURCE_DIR "${MELONDS_ROOT}" CACHE PATH "" FORCE)
-add_subdirectory("${MELONDS_ROOT}/rebit/emscripten" runtime)
+add_subdirectory("${MELONDS_ROOT}/rebit/core" runtime)
 
 add_library(pocket_core STATIC pocket_core.cpp)
 target_include_directories(pocket_core PUBLIC "${MELONDS_ROOT}/rebit/include")

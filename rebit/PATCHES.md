@@ -27,12 +27,10 @@ M0 changes nothing in `src/` or `rebit/emscripten`. It adds `rebit/include`, `re
 
 | # | What is wrong | Fix |
 | --- | --- | --- |
-| P1 | `DynamicLibrary_Load` in `rebit/emscripten/src/platform.cpp` always answers null, so the JIT's memory on Android falls back to `/dev/ashmem`, which Android 10 and later refuse. It builds, and probably crashes. Not tried on a phone | `dlopen` and `dlsym` |
+| P1 | `DynamicLibrary_Load` in `rebit/core/src/platform.cpp` always answers null, so the JIT's memory on Android falls back to `/dev/ashmem`, which Android 10 and later refuse. It builds, and probably crashes. Not tried on a phone | `dlopen` and `dlsym` |
 | P2 | `md_load` wants two consoles or more | a mode with one |
 | P3 | JIT or interpreter is chosen at build time | choose when loading |
 | P4 | After 2 s without progress the frame barrier is dropped and the consoles may drift apart unnoticed | report it as a fault |
 | P5 | `md_framebuffer` swaps the colours of every pixel on the CPU | hand out the screens, swap in the shader |
 | P6 | Nothing says that the battery save changed | a counter |
 | P7 | The log goes to stderr | a callback |
-
-The runtime still lives in `rebit/emscripten`, although it builds natively: moving it to `rebit/core` waits for M1, which edits those files anyway.

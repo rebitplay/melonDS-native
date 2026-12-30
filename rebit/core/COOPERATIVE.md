@@ -34,7 +34,7 @@ size and temporary serialization buffers determine the high-water heap capacity;
 build and the candidate, serially, using the authorized Mario Kart race fixture:
 
 ```
-node rebit/emscripten/tests/proof-cooperative-memory.cjs \
+node rebit/core/tests/proof-cooperative-memory.cjs \
   reference.js reference.wasm candidate.js candidate.wasm \
   Mario-Kart-DS-USA.nds race.bin result.json
 ```

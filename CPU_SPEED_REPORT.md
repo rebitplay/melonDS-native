@@ -179,7 +179,7 @@ Build the selected CPU-only candidate from all sources:
 
 ```sh
 /home/daudau/Code/emsdk/upstream/emscripten/emcmake cmake \
-  -S rebit/emscripten -B build/cpu-final -DCMAKE_BUILD_TYPE=Release \
+  -S rebit/core -B build/cpu-final -DCMAKE_BUILD_TYPE=Release \
   -DREBIT_MELONDS_DUAL_COOPERATIVE=ON -DREBIT_MELONDS_DUAL_BUILD_CLI=OFF \
   -DREBIT_MELONDS_SPECIALIZED_CPU=ON -DREBIT_MELONDS_ZERO_GPU_FIFO_PADDING=ON \
   -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
