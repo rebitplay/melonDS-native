@@ -302,6 +302,11 @@ pk_result pk_state_read(pk_session *session, const uint8_t *data, size_t size)
     return Fail(session, PK_E_STATE_DAMAGED, "The state did not load.");
 }
 
+uint32_t pk_radio_received(const pk_session *session, int seat)
+{
+    return Loaded(session) ? md_mp_packets_received(seat) : 0;
+}
+
 uint32_t pk_state_hash(const pk_session *session)
 {
     return Loaded(session) ? md_state_hash() : 0;

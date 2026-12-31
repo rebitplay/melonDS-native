@@ -90,13 +90,11 @@ struct Slot
 #endif
     InputState input;
     std::array<std::uint32_t, ScreenWidth * CombinedHeight> framebuffer {};
-#ifdef REBIT_MELONDS_DETERMINISTIC
     // Presentation-only copy of the latest frame's audio. Frontend reads must
     // never advance one replica's emulated SPU queue but not another's.
     std::array<std::int16_t, AudioScratchFrames * 2> frameAudio {};
     int frameAudioCount = 0;
     int frameAudioRead = 0;
-#endif
     std::uint64_t observedGeneration = 0;
     int multiplayerPacketReceivePolls = 0;
     int multiplayerHostReceivePolls = 0;
@@ -1334,6 +1332,7 @@ REBIT_EXPORT int md_load_with_profile(
             .firmwareLength = firmwareLength,
         };
         ChooseCpuMode();
+        State.streamAll = players == 2;
         State.multiplayer = std::make_unique<melonDS::LocalMP>();
         State.multiplayer->SetRecvTimeout(LocalMultiplayerReceiveTimeoutMs);
         const std::uint64_t seed = static_cast<std::uint64_t>(seedLow) | (static_cast<std::uint64_t>(seedHigh) << 32);
@@ -1803,21 +1802,24 @@ REBIT_EXPORT int md_run_frame()
         return 0;
     }
 #endif
-#ifdef REBIT_MELONDS_DETERMINISTIC
     // Drain every SPU once, at the same emulated boundary on every replica.
     // Playback consumes only frameAudio, never serialized guest state.
+#ifndef REBIT_MELONDS_DETERMINISTIC
+    if (State.slots.size() != 2) return 1;
+#endif
     for (auto& slot : State.slots)
     {
         slot->frameAudioRead = 0;
         slot->frameAudioCount = slot->console->SPU.ReadOutput(slot->frameAudio.data(), AudioScratchFrames);
         if (slot->console->SPU.GetOutputSize() != 0)
         {
+#ifdef REBIT_MELONDS_ROLLBACK
             RollbackFaulted = true;
+#endif
             State.error = "Determinism reference audio frame exceeded its bounded presentation buffer.";
             return 0;
         }
     }
-#endif
     return 1;
 }
 
@@ -2075,6 +2077,13 @@ REBIT_EXPORT int md_screens(int player, const std::uint32_t** top, const std::ui
 REBIT_EXPORT int md_audio_read_into(std::int16_t* output, int maximumFrames)
 {
     auto* slot = rebit::GetSlot(rebit::State.visiblePlayer);
+    if (slot && output && maximumFrames > 0 && rebit::State.slots.size() == 2)
+    {
+        const auto n = std::min(maximumFrames, slot->frameAudioCount - slot->frameAudioRead);
+        std::copy_n(slot->frameAudio.data() + 2 * slot->frameAudioRead, n * 2, output);
+        slot->frameAudioRead += n;
+        return n;
+    }
     return slot && output && maximumFrames > 0 ? slot->console->SPU.ReadOutput(output, maximumFrames) : 0;
 }
 

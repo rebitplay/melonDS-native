@@ -145,6 +145,25 @@ PK_API pk_result pk_state_read(pk_session *session, const uint8_t *data, size_t 
 /* Of the consoles' main memory and frame numbers: equal on devices that are in step. */
 PK_API uint32_t pk_state_hash(const pk_session *session);
 PK_API uint32_t pk_frame(const pk_session *session);
+PK_API uint32_t pk_radio_received(const pk_session *session, int seat);
+
+/* pocket-lockstep-1. One caller at a time, independent of the emulator lock.
+ * A packet has the newest sample index, last hash index and hash, then eight
+ * packed inputs newest first. The transport encodes each word big endian. */
+#define PK_LINK_WORDS 11
+#define PK_LINK_INTERVAL 300
+typedef struct pk_link pk_link;
+PK_API pk_link *pk_link_create(void);
+PK_API void pk_link_destroy(pk_link *link);
+PK_API int pk_link_needs_sample(const pk_link *link);
+PK_API void pk_link_sample(pk_link *link, uint32_t input);
+PK_API int pk_link_packet(const pk_link *link, uint32_t packet[PK_LINK_WORDS]);
+PK_API void pk_link_receive(pk_link *link, const uint32_t packet[PK_LINK_WORDS]);
+/* 1 ready, 0 waiting, -1 inconsistent input or divergent hash. */
+PK_API int pk_link_inputs(const pk_link *link, uint32_t *local, uint32_t *remote);
+PK_API uint32_t pk_link_frame(const pk_link *link);
+/* After one successfully emulated frame. Hash every PK_LINK_INTERVAL frames. */
+PK_API void pk_link_commit(pk_link *link, uint32_t hash);
 
 #ifdef __cplusplus
 }
