@@ -16,6 +16,10 @@
     with melonDS. If not, see http://www.gnu.org/licenses/.
 */
 
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <arm_neon.h>
+#endif
+
 #include "NDS.h"
 #include "GPU_Soft.h"
 #include "GPU_ColorOp.h"
@@ -163,6 +167,9 @@ void SoftRenderer::DrawScanline(u32 line)
         dstB = &Framebuffer[BackBuffer][0][dstoffset];
     }
 
+    const u32* srcA = dstA;
+    const u32* srcB = dstB;
+
     // the position used for drawing operations is based on VCOUNT
     line = GPU.VCount;
     if (line < 192)
@@ -174,9 +181,16 @@ void SoftRenderer::DrawScanline(u32 line)
         Rend2D_A->DrawScanline(line);
         Rend2D_B->DrawScanline(line);
 
-        // draw the final screen output
-        DrawScanlineA(line, dstA);
-        DrawScanlineB(line, dstB);
+        // Regular display without master brightness needs no intermediate
+        // copy. Capture still sees the original 6-bit Output2D values.
+        if ((GPU.GPU2D_A.DispCnt & 0x30000) == 0x10000 && !(GPU.MasterBrightnessA & 0xC000))
+            srcA = Output2D[0];
+        else
+            DrawScanlineA(line, dstA);
+        if ((GPU.GPU2D_B.DispCnt & 0x10000) && !(GPU.MasterBrightnessB & 0xC000))
+            srcB = Output2D[1];
+        else
+            DrawScanlineB(line, dstB);
 
         // perform display capture if enabled
         if (GPU.CaptureEnable)
@@ -199,8 +213,8 @@ void SoftRenderer::DrawScanline(u32 line)
     if (GPU.ScreensEnabled)
     {
         // expand the color from 6-bit to 8-bit
-        ExpandColor(dstA);
-        ExpandColor(dstB);
+        ExpandColor(srcA, dstA);
+        ExpandColor(srcB, dstB);
     }
     else
     {
@@ -522,22 +536,37 @@ void SoftRenderer::ApplyMasterBrightness(u16 regval, u32* dst)
     }
 }
 
-void SoftRenderer::ExpandColor(u32* dst)
+void SoftRenderer::ExpandColor(const u32* src, u32* dst)
 {
     // convert to 32-bit BGRA
     // note: 32-bit RGBA would be more straightforward, but
     // BGRA seems to be more compatible (Direct2D soft, cairo...)
+#if defined(__aarch64__) && defined(__ARM_NEON)
+    // Swap red and blue, discard the two unused bits of each component,
+    // then replicate the two high bits into the low end of the byte.
+    const uint8x16_t bgra = {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
+    for (int i = 0; i < 256; i += 4)
+    {
+        const auto rgba = vreinterpretq_u8_u32(vld1q_u32(src + i));
+        const auto high = vshlq_n_u8(vqtbl1q_u8(rgba, bgra), 2);
+        const auto rgb = vreinterpretq_u32_u8(vsriq_n_u8(high, high, 6));
+        vst1q_u32(dst + i, vorrq_u32(rgb, vdupq_n_u32(0xFF000000)));
+    }
+#else
     for (int i = 0; i < 256; i+=2)
     {
-        u64 c = *(u64*)&dst[i];
+        u64 c;
+        memcpy(&c, src + i, sizeof(c));
 
         u64 r = (c << 18) & 0xFC000000FC0000;
         u64 g = (c << 2) & 0xFC000000FC00;
         u64 b = (c >> 14) & 0xFC000000FC;
         c = r | g | b;
 
-        *(u64*)&dst[i] = c | ((c & 0x00C0C0C000C0C0C0) >> 6) | 0xFF000000FF000000;
+        c |= ((c & 0x00C0C0C000C0C0C0) >> 6) | 0xFF000000FF000000;
+        memcpy(dst + i, &c, sizeof(c));
     }
+#endif
 }
 
 

@@ -683,35 +683,28 @@ void GPU2D::CalculateWindowMask(u8* windowMask, const u8* objWindow)
         }
     }
 
+    // Between horizontal edges the mask is constant. Preserve the
+    // incoming latch up to the first edge, including wrapped windows.
+    const auto apply = [windowMask](u8& active, int left, int right, u8 mask) {
+        if (active == 3)
+            memset(windowMask, mask, std::min(left, right));
+        if (left < right)
+        {
+            if ((active | 2) == 3) memset(windowMask + left, mask, right - left);
+            active &= ~2;
+        }
+        else if (left > right)
+        {
+            if ((active | 2) == 3) memset(windowMask + left, mask, 256 - left);
+            active |= 2;
+        }
+        else
+            active &= ~2; // the right edge wins ties
+    };
     if (DispCnt & (1<<14))
-    {
-        // window 1
-        u8 x1 = Win1Coords[0];
-        u8 x2 = Win1Coords[1];
-
-        for (int i = 0; i < 256; i++)
-        {
-            if (i == x2)      Win1Active &= ~0x2;
-            else if (i == x1) Win1Active |=  0x2;
-
-            if (Win1Active == 0x3) windowMask[i] = WinCnt[1];
-        }
-    }
-
+        apply(Win1Active, Win1Coords[0], Win1Coords[1], WinCnt[1]);
     if (DispCnt & (1<<13))
-    {
-        // window 0
-        u8 x1 = Win0Coords[0];
-        u8 x2 = Win0Coords[1];
-
-        for (int i = 0; i < 256; i++)
-        {
-            if (i == x2)      Win0Active &= ~0x2;
-            else if (i == x1) Win0Active |=  0x2;
-
-            if (Win0Active == 0x3) windowMask[i] = WinCnt[0];
-        }
-    }
+        apply(Win0Active, Win0Coords[0], Win0Coords[1], WinCnt[0]);
 }
 
 void GPU2D::GetBGVRAM(u8*& data, u32& mask) const

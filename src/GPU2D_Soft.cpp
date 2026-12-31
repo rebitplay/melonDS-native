@@ -357,8 +357,14 @@ void SoftRenderer2D::DrawScanline_BGOBJ(u32 line, u32* dst)
         case 7: DrawScanlineBGMode7(line); break;
     }
 
-    // color special effects
-    // can likely be optimized
+    // With no second targets, even translucent OBJ and 3D pixels
+    // cannot blend. Brightness can still affect first targets.
+    const u32 blend = GPU2D.BlendCnt;
+    if (!(blend & 0x3F00) && (!(blend & 0x80) || !(blend & 0x3F)))
+    {
+        memcpy(dst, BGOBJLine, 256 * sizeof(u32));
+        return;
+    }
 
     for (int i = 0; i < 256; i++)
     {
@@ -370,7 +376,7 @@ void SoftRenderer2D::DrawScanline_BGOBJ(u32 line, u32* dst)
 }
 
 
-void SoftRenderer2D::DrawPixel(u32* dst, u16 color, u32 flag)
+[[gnu::always_inline]] inline void SoftRenderer2D::DrawPixel(u32* dst, u16 color, u32 flag)
 {
     u8 r = (color & 0x001F) << 1;
     u8 g = ((color & 0x03E0) >> 4) | ((color & 0x8000) >> 15);
@@ -453,6 +459,45 @@ void SoftRenderer2D::DrawBG_Text(u32 line, u32 bgnum)
     }
     else
         tilemapaddr += ((yoff & 0xF8) << 3);
+
+    // A tile row is contiguous and aligned within the VRAM mask.
+    // Without mosaic, fetch each row once and skip transparent runs.
+    if constexpr (!mosaic)
+    {
+        const auto draw = [&](auto row) {
+            // Eight pixels per row, packed least significant pixel first.
+            constexpr unsigned bits = sizeof(row);
+            constexpr unsigned mask = (1u << bits) - 1;
+            for (unsigned i = 0; i < 256;)
+            {
+                const u32 x = xoff + i;
+                const u32 entry = tilemapaddr + ((x & 0xF8) >> 2) + ((x & widexmask) << 3);
+                u16 tile;
+                memcpy(&tile, &bgvram[entry & bgvrammask], sizeof(tile));
+                const unsigned y = (yoff & 7) ^ ((tile & 0x800) ? 7 : 0);
+                const unsigned addr = tilesetaddr + ((tile & 0x3FF) * 8 + y) * sizeof(row);
+                memcpy(&row, &bgvram[addr & bgvrammask], sizeof(row));
+                const unsigned count = std::min(8u - (x & 7), 256u - i);
+                if (row)
+                {
+                    auto* colors = bits == 4 ? pal + ((tile & 0xF000) >> 8)
+                        : extpal ? GPU2D.GetBGExtPal(extpalslot, tile >> 12) : pal;
+                    const unsigned flip = tile & 0x400 ? 7 : 0;
+                    for (unsigned j = 0; j < count; j++)
+                    {
+                        const unsigned col = ((x & 7) + j) ^ flip;
+                        const unsigned color = (row >> (bits * col)) & mask;
+                        if (color && (WindowMask[i + j] & (1u << bgnum)))
+                            DrawPixel(&BGOBJLine[i + j], colors[color], 0x01000000 << bgnum);
+                    }
+                }
+                i += count;
+            }
+        };
+        if (bgcnt & (1<<7)) draw(u64{});
+        else draw(u32{});
+        return;
+    }
 
     u16 curtile;
     u16* curpal;

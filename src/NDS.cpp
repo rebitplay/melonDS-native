@@ -841,21 +841,19 @@ void NDS::SetARM9BIOS(const std::array<u8, ARM9BIOSSize>& bios) noexcept
     ARM9BIOSNative = CRC32(ARM9BIOS.data(), ARM9BIOS.size()) == ARM9BIOSCRC32;
 }
 
+// A state contains a full u32, including bits beyond the event table.
+static_assert(Event_MAX <= 32);
+static constexpr u32 ValidEvents = UINT32_MAX >> (32 - Event_MAX);
+
 u64 NDS::NextTarget()
 {
     u64 minEvent = UINT64_MAX;
 
-    u32 mask = SchedListMask;
-    for (int i = 0; i < Event_MAX; i++)
+    for (u32 mask = SchedListMask & ValidEvents; mask; mask &= mask - 1)
     {
-        if (!mask) break;
-        if (mask & 0x1)
-        {
-            if (SchedList[i].Timestamp < minEvent)
-                minEvent = SchedList[i].Timestamp;
-        }
-
-        mask >>= 1;
+        const int i = __builtin_ctz(mask);
+        if (SchedList[i].Timestamp < minEvent)
+            minEvent = SchedList[i].Timestamp;
     }
 
     u64 max = SysTimestamp + kMaxIterationCycles;
@@ -870,24 +868,18 @@ void NDS::RunSystem(u64 timestamp)
 {
     SysTimestamp = timestamp;
 
-    u32 mask = SchedListMask;
-    for (int i = 0; i < Event_MAX; i++)
+    // Visit the original mask in increasing slot order. A callback can
+    // change timestamps and the live mask, but cannot extend this pass.
+    for (u32 mask = SchedListMask & ValidEvents; mask; mask &= mask - 1)
     {
-        if (!mask) break;
-        if (mask & 0x1)
+        const int i = __builtin_ctz(mask);
+        SchedEvent& evt = SchedList[i];
+        if (evt.Timestamp <= SysTimestamp)
         {
-            SchedEvent& evt = SchedList[i];
-
-            if (evt.Timestamp <= SysTimestamp)
-            {
-                SchedListMask &= ~(1<<i);
-
-                EventFunc func = evt.Funcs[evt.FuncID];
-                func(evt.That, evt.Param);
-            }
+            SchedListMask &= ~(1U << i);
+            EventFunc func = evt.Funcs[evt.FuncID];
+            func(evt.That, evt.Param);
         }
-
-        mask >>= 1;
     }
 }
 

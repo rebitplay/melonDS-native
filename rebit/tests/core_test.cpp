@@ -1,7 +1,7 @@
 /*
  * Drives pocket_core.h as an app does, with the generated test game.
  *   core_test <game.nds> <mode>
- * Modes: interpreter, jit, no-exec (the system refuses generated code), no-space (no room for fast
+ * Modes: graphics, interpreter, jit, no-exec (the system refuses generated code), no-space (no room for fast
  * memory), stall (consoles that stand still), crash. Each is its own process.
  */
 #include "pocket_core.h"
@@ -99,6 +99,31 @@ Bytes State(pk_session* session)
     state.resize(pk_state_write(session, state.data(), state.size()));
     CHECK(!state.empty());
     return state;
+}
+
+// All bytes of both screens, including alpha. Captured from the original
+// software renderer (bd17c371), independently with the interpreter and JIT.
+void Graphics(const Bytes& rom)
+{
+    for (int cpu : {PK_CPU_INTERPRETER, PK_CPU_JIT})
+    {
+        pk_session* session = Load(rom, cpu);
+        std::uint64_t hash = 1;
+        for (int frame = 0; frame < 80; ++frame)
+        {
+            Run(session, 1, frame % 20 < 6 ? KeyA : 0);
+            const std::uint32_t *top, *bottom;
+            CHECK(pk_screens(session, 0, &top, &bottom));
+            for (auto* screen : {top, bottom})
+            {
+                const auto* bytes = reinterpret_cast<const std::uint8_t*>(screen);
+                for (int i = 0; i < PK_SCREEN_WIDTH * PK_SCREEN_HEIGHT * 4; ++i)
+                    hash = (hash ^ bytes[i]) * 1099511628211ULL;
+            }
+        }
+        CHECK(hash == 0x631b93d7eea58190ULL);
+        pk_destroy(session);
+    }
 }
 
 void Play(const Bytes& rom, int cpu)
@@ -285,7 +310,8 @@ int main(int count, char** arguments)
     const Bytes rom = Read(arguments[1]);
     const std::string mode = arguments[2];
     pk_set_log([](int level, const char* message, void*) { if (level > 1) Messages.emplace_back(message); }, nullptr);
-    if (mode == "interpreter") Play(rom, PK_CPU_INTERPRETER);
+    if (mode == "graphics") Graphics(rom);
+    else if (mode == "interpreter") Play(rom, PK_CPU_INTERPRETER);
     else if (mode == "jit") Play(rom, PK_CPU_JIT);
     else if (mode == "stall") Stall(rom);
     else if (mode == "crash") Crash(rom);

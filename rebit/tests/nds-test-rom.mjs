@@ -181,18 +181,54 @@ function mathHook(a, shared) {
 }
 
 /** ARM9: picture, keys, save memory over AUXSPI (idle: halts for each VBlank, with the call targets). */
-function arm9Program(idle = false, mathUnits = false, remapTCM = false, blockedRead = false, crashTo = null) {
+function arm9Program(idle = false, mathUnits = false, remapTCM = false, blockedRead = false, crashTo = null, graphics = false) {
     return assemble((a) => {
         const io = 10, io100 = 9, io300 = 8, palette = 7, shared = 11, startHeld = 5, counter = 1;
         a.const(io, 0x04000000);
         a.const(io100, 0x04000100);
         a.const(io300, 0x04000300);
-        a.const(0, 0x8203); // POWCNT1: LCDs, engines A and B, engine A on the upper screen
+        a.const(0, graphics ? 0x820f : 0x8203); // POWCNT1: LCDs, engines A and B, engine A on the upper screen
         a.strh(0, io300, 4);
         a.const(0, 0x00010000); // DISPCNT: graphics display, no layers: the backdrop fills the screen
         a.str(0, io);
         a.const(2, 0x04001000);
         a.str(0, 2);
+        // Optional stress scene. Moving window on A over a shaded quad,
+        // four scrolling text layers on B, 4 and 8 bits per pixel.
+        const reg = (offset, value) => {
+            a.const(0, value);
+            a.str(0, io, offset);
+        };
+        if (graphics) {
+            reg(0, 0x00012308);
+            a.const(0, 0x00010f00);
+            a.str(0, 2);
+            for (const [base, offset, value] of [
+                [2, 8, 0x100], [2, 10, 0x100], [2, 12, 0x180], [2, 14, 0x180], [io, 10, 0x180],
+            ]) {
+                a.const(0, value);
+                a.strh(0, base, offset);
+            }
+            a.const(0, 0x81);
+            a.strb(0, io, 0x240);
+            a.const(0, 0x84);
+            a.strb(0, io, 0x242);
+            for (const address of [0x06000000, 0x06200000, 0x05000000, 0x05000400]) {
+                a.const(2, address);
+                a.const(3, 0x01030102);
+                for (let i = 0; i < 16; i++) a.str(3, 2, i * 4);
+            }
+            reg(0x40, 0x18e8);
+            reg(0x44, 0x00c0);
+            reg(0x48, 0x3f);
+            reg(0x350, 0x1f003f00);
+            reg(0x354, 0x7fff);
+            reg(0x580, 0xbfff0000); // viewport
+            for (const matrix of [0, 1]) {
+                reg(0x440, matrix);
+                reg(0x454, 0); // identity
+            }
+        }
         a.const(palette, 0x05000000);
         a.const(0, NDS_TEST_TOP);
         a.strh(0, palette);
@@ -267,6 +303,22 @@ function arm9Program(idle = false, mathUnits = false, remapTCM = false, blockedR
         a.ldr(counter, shared, 0);
         a.add(counter, counter, 1);
         a.str(counter, shared, 0);
+        if (graphics) {
+            reg(0x4a4, 0x1f00c0);
+            reg(0x500, 1); // BEGIN_VTXS, quads
+            for (const [x, y, color] of [[-3800, 3700, 31], [3800, 3700, 992], [3800, -3700, 31744], [-3800, -3700, 0x7fff]]) {
+                a.const(0, color);
+                a.add(0, 0, [counter]);
+                a.str(0, io, 0x480);
+                reg(0x48c, (y << 16) | (x & 0xffff));
+                reg(0x48c, 0);
+            }
+            reg(0x504, 0);
+            reg(0x540, 0); // SWAP_BUFFERS
+            a.strh(counter, io, 0x40);
+            a.const(2, 0x04001000);
+            for (const offset of [0x10, 0x14, 0x18, 0x1c]) a.strh(counter, 2, offset);
+        }
         a.ldrh(2, io100, 0x30); // KEYINPUT (0 = pressed)
         a.strh(2, shared, 4);
         a.tst(2, 1); // A
@@ -533,10 +585,10 @@ export const NDS_TEST_CALLS = (() => {
 })();
 
 /** The cartridge as bytes; `idle`: the ARM9 halts for each VBlank and has the call targets; `crashTo`: SELECT branches there. */
-export function ndsTestRom({ idle = false, timerWake = false, mathUnits = false, remapTCM = false, blockedRead = false, crashTo = null } = {}) {
+export function ndsTestRom({ idle = false, timerWake = false, mathUnits = false, remapTCM = false, blockedRead = false, crashTo = null, graphics = false } = {}) {
     const rom = new Uint8Array(ROM_SIZE);
     const view = new DataView(rom.buffer);
-    const arm9 = arm9Program(idle, mathUnits, remapTCM, blockedRead, crashTo);
+    const arm9 = arm9Program(idle, mathUnits, remapTCM, blockedRead, crashTo, graphics);
     const arm7 = timerWake ? arm7TimerProgram() : arm7Program();
     const text = (offset, value) => [...value].forEach((char, i) => (rom[offset + i] = char.charCodeAt(0)));
     text(0x000, 'RECORE TEST');

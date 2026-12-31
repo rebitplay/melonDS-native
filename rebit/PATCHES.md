@@ -36,3 +36,13 @@ M1, all of it covered by `rebit/tests` (`rebit/scripts/host.sh`); two consoles g
 | P7 | `md_set_log` | `platform.cpp` |
 
 Also new: a clock from the app, reset, and one console's state. The JIT on ARM64 has not run on a phone yet.
+
+## Native frame performance
+
+| # | Change | Where |
+| --- | --- | --- |
+| P8 | Walk only set bits of the event mask, retaining slot order and the per-pass snapshot | `src/NDS.cpp` |
+| P9 | Fill horizontal window spans, fetch aligned text rows outside mosaic, inline pixel writes and bypass inactive color effects | `src/GPU2D.cpp`, `src/GPU2D_Soft.cpp` |
+| P10 | Expand regular scanlines directly from 2D output with ARM64 NEON or a portable fallback. Capture keeps its unexpanded pixels | `src/GPU_Soft.cpp`, `src/GPU_Soft.h` |
+
+The generated graphics cartridge in `rebit/scripts/host.sh` checks both framebuffers against bd17c371 in both CPU modes.

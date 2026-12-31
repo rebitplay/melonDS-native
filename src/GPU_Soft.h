@@ -87,7 +87,7 @@ private:
     void DoCapture(u32 line);
 
     void ApplyMasterBrightness(u16 regval, u32* dst);
-    void ExpandColor(u32* dst);
+    void ExpandColor(const u32* src, u32* dst);
 };
 
 }
