@@ -59,10 +59,10 @@ int main(int argc, char** argv)
             outage = 0;
         }
         if (n < frames) pk_link_sample(link, input(seat,n+2));
-        if (now >= sendAt && now >= back && pk_link_packet(link, packet)) {
+        if (now >= sendAt && now >= back && pk_link_packet(link, packet.data())) {
             ++sent;
             if (int(rng()%100) < loss) ++dropped;
-            else queue.emplace(now + (loss ? (5+rng()%34)*1ms : 0ms), packet);
+            else queue.emplace(now + (loss ? int(5+rng()%34)*1ms : 0ms), packet);
             sendAt = now + 8ms;
         }
         while (!queue.empty() && queue.begin()->first <= now) {
