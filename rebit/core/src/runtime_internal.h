@@ -37,7 +37,7 @@ enum class MultiplayerOperation : std::uint8_t
     SendAck,
     RecvHostPacket,
     RecvReplies,
-#ifdef REBIT_MELONDS_ROLLBACK
+#ifndef REBIT_MELONDS_DUAL_COOPERATIVE
     CompleteFrame,
 #endif
 };

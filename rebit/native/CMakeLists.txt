@@ -48,6 +48,16 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(scheduler_test ../core/src/scheduler_test.cpp)
+    target_include_directories(scheduler_test PRIVATE
+        $<TARGET_PROPERTY:rebit_melonds_dual_runtime,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(scheduler_test PRIVATE
+        $<TARGET_PROPERTY:rebit_melonds_dual_runtime,COMPILE_DEFINITIONS>)
+    target_link_libraries(scheduler_test PRIVATE rebit_melonds_dual_runtime core)
+    set_target_properties(scheduler_test PROPERTIES CXX_STANDARD 20)
+    add_executable(link_window_test ../tests/link_window_test.cpp)
+    target_link_libraries(link_window_test PRIVATE pocket_core)
+    set_target_properties(link_window_test PROPERTIES CXX_STANDARD 20)
     add_executable(room_test ../tests/room_test.cpp)
     target_link_libraries(room_test PRIVATE pocket_core)
     set_target_properties(room_test PROPERTIES CXX_STANDARD 20)

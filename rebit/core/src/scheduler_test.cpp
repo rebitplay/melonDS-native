@@ -72,5 +72,5 @@ void CheckPlayers(int players)
 int main()
 {
     for (int players = 2; players <= 4; ++players) CheckPlayers(players);
-    std::puts("Rollback scheduler completion checks passed for 2, 3 and 4 consoles");
+    std::puts("Parallel scheduler completion checks passed for 2, 3 and 4 consoles");
 }

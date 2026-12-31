@@ -10,6 +10,10 @@ cmake -S "$root/rebit/native" -B "$out" -G "Unix Makefiles" "${core_flags[@]}" >
 nice -n 10 cmake --build "$out" -j"$jobs" >"$out.build.log" 2>&1 || { tail -40 "$out.build.log" >&2; exit 1; }
 "$root/rebit/checks/no-web.sh" "$out"
 "$out/pocket_core_smoke"
+if [ -x "$out/scheduler_test" ]; then
+    "$out/scheduler_test"
+    "$out/link_window_test"
+fi
 node "$root/rebit/tests/make-rom.mjs" "$out/test.nds"
 node "$root/rebit/tests/make-rom.mjs" "$out/graphics.nds" graphics
 "$out/core_test" "$out/graphics.nds" graphics
